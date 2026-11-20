@@ -433,6 +433,83 @@ func TestGenerateScriptsPerDatabase(t *testing.T) {
 	})
 }
 
+func TestGenerateScriptsLanguageCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		existing          bool
+		generationFails   bool
+		schemaDropFails   bool
+		languageDropFails bool
+	}{
+		{name: "removes newly created language"},
+		{name: "preserves existing language", existing: true},
+		{name: "cleans up after generation failure", generationFails: true},
+		{name: "preserves existing language after failure", existing: true, generationFails: true},
+		{name: "reports language cleanup failure", languageDropFails: true},
+		{name: "preserves generation and cleanup errors", generationFails: true, languageDropFails: true},
+		{name: "does not drop language if schema cleanup fails", schemaDropFails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var queries []string
+			commanders.SetPsqlCommand(func(name string, args ...string) *exec.Cmd {
+				query := args[len(args)-1]
+				queries = append(queries, query)
+				main := Success
+				switch {
+				case query == "CREATE LANGUAGE plpythonu;" && tc.existing:
+					main = FailedSqlAlreadyExists
+				case strings.HasPrefix(query, "DROP TABLE IF EXISTS") && tc.schemaDropFails:
+					main = FailedMain
+				case query == "DROP LANGUAGE plpythonu RESTRICT;" && tc.languageDropFails:
+					main = FailedMain
+				}
+				return exectest.NewCommand(main)(name, args...)
+			})
+			defer commanders.ResetPsqlCommand()
+			main := Success
+			if tc.generationFails {
+				main = FailedMain
+			}
+			commanders.SetPsqlFileCommand(exectest.NewCommand(main))
+			defer commanders.ResetPsqlFileCommand()
+			seedFS := fstest.MapFS{}
+			for _, phase := range commanders.MigrationScriptPhases {
+				seedFS[filepath.Join(phase.String(), "example", "generate.sql")] = &fstest.MapFile{}
+			}
+			utils.System.DirFS = func(string) fs.FS { return seedFS }
+			defer utils.ResetSystemFunctions()
+			progress := mpb.New(mpb.WithOutput(io.Discard))
+			bar := progress.AddBar(int64(len(commanders.MigrationScriptPhases)))
+			defer progress.Wait()
+			defer bar.Abort(true)
+			err := commanders.GenerateScriptsPerDatabase(step.DevNullStream,
+				commanders.DatabaseInfo{Datname: "postgres", QuotedDatname: "postgres"},
+				"/gpdb", 5432, "/seed", t.TempDir(), bar)
+			wantError := tc.generationFails || tc.schemaDropFails || tc.languageDropFails
+			if (err != nil) != wantError {
+				t.Fatalf("got error %v, want error: %t", err, wantError)
+			}
+			wantQueries := []string{
+				"CREATE LANGUAGE plpythonu;",
+				"DROP SCHEMA IF EXISTS __gpupgrade_tmp_generator CASCADE; CREATE SCHEMA __gpupgrade_tmp_generator;",
+				"DROP TABLE IF EXISTS __gpupgrade_tmp_generator.__temp_views_list; DROP SCHEMA IF EXISTS __gpupgrade_tmp_generator CASCADE;",
+			}
+			if !tc.existing && !tc.schemaDropFails {
+				wantQueries = append(wantQueries, "DROP LANGUAGE plpythonu RESTRICT;")
+			}
+			if !reflect.DeepEqual(queries, wantQueries) {
+				t.Errorf("got queries %q, want %q", queries, wantQueries)
+			}
+			if tc.languageDropFails && !strings.Contains(err.Error(), "removing gpupgrade-created plpythonu") {
+				t.Errorf("missing cleanup context: %v", err)
+			}
+			if tc.generationFails && !strings.Contains(err.Error(), "create_find_view_dep_function.sql") {
+				t.Errorf("lost generation error: %v", err)
+			}
+		})
+	}
+}
+
 func TestGenerateScriptsPerPhase(t *testing.T) {
 	phase := idl.Step_initialize
 	gphome := "/usr/local/gpdb5"

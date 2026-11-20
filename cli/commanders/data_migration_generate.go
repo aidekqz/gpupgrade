@@ -243,11 +243,28 @@ Select: `)
 	}
 }
 
-func GenerateScriptsPerDatabase(streams step.OutStreams, database DatabaseInfo, gphome string, port int, seedDir string, outputDir string, bar *mpb.Bar) error {
+func GenerateScriptsPerDatabase(streams step.OutStreams, database DatabaseInfo, gphome string, port int, seedDir string, outputDir string, bar *mpb.Bar) (err error) {
 	output, err := executeSQLCommand(gphome, port, database.Datname, `CREATE LANGUAGE plpythonu;`)
-	if err != nil && !strings.Contains(err.Error(), "already exists") {
+	if err != nil && !strings.Contains(err.Error(), `language \"plpythonu\" already exists`) {
 		return err
 	}
+	// Only a successful CREATE gives us ownership of the language. Never drop
+	// a language that was present before generation (or created concurrently).
+	languageCreated := err == nil
+	defer func() {
+		output, cleanupErr := executeSQLCommand(gphome, port, database.Datname, `DROP TABLE IF EXISTS __gpupgrade_tmp_generator.__temp_views_list; DROP SCHEMA IF EXISTS __gpupgrade_tmp_generator CASCADE;`)
+		if cleanupErr != nil {
+			err = errorlist.Append(err, fmt.Errorf("cleaning up migration generator in database %q: %w", database.Datname, cleanupErr))
+			return
+		}
+		log.Print(string(output))
+		if languageCreated {
+			_, cleanupErr = executeSQLCommand(gphome, port, database.Datname, `DROP LANGUAGE plpythonu RESTRICT;`)
+			if cleanupErr != nil {
+				err = errorlist.Append(err, fmt.Errorf("removing gpupgrade-created plpythonu in database %q: %w", database.Datname, cleanupErr))
+			}
+		}
+	}()
 
 	log.Print(string(output))
 
@@ -269,6 +286,8 @@ func GenerateScriptsPerDatabase(streams step.OutStreams, database DatabaseInfo, 
 	log.Print(string(output))
 
 	var wg sync.WaitGroup
+	// On an output error, wait for already started generators before cleanup.
+	defer wg.Wait()
 	errChan := make(chan error, len(MigrationScriptPhases))
 
 	for _, phase := range MigrationScriptPhases {
@@ -304,12 +323,6 @@ func GenerateScriptsPerDatabase(streams step.OutStreams, database DatabaseInfo, 
 		return errs
 	}
 
-	output, err = executeSQLCommand(gphome, port, database.Datname, `DROP TABLE IF EXISTS __gpupgrade_tmp_generator.__temp_views_list; DROP SCHEMA IF EXISTS __gpupgrade_tmp_generator CASCADE;`)
-	if err != nil {
-		return err
-	}
-
-	log.Println(string(output))
 	return nil
 }
 
