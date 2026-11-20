@@ -31,6 +31,7 @@ message ExecuteRequest {
   bool pgUpgradeVerbose = 1;
   bool skipPgUpgradeChecks = 2;
   string parentBackupDirs = 3;
+  bool fastShutdown = 4;
 }
 
 message FinalizeRequest {}

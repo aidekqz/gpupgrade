@@ -380,24 +380,18 @@ func (c *Cluster) StartCoordinatorOnly(stream step.OutStreams) error {
 }
 
 func (c *Cluster) Stop(stream step.OutStreams) error {
-	running, err := c.IsCoordinatorRunning(stream)
-	if err != nil {
-		return xerrors.Errorf("checking if coordinator is running: %w", err)
-	}
+	return c.stop(stream)
+}
 
-	if !running {
-		return nil
-	}
-
-	err = c.RunGreenplumCmd(stream, "gpstop", "-a", "-d", c.CoordinatorDataDir())
-	if err != nil {
-		return xerrors.Errorf("stopping %s cluster: %w", c.Destination, err)
-	}
-
-	return nil
+func (c *Cluster) StopFast(stream step.OutStreams) error {
+	return c.stop(stream, "-M", "fast")
 }
 
 func (c *Cluster) StopCoordinatorOnly(stream step.OutStreams) error {
+	return c.stop(stream, "-m")
+}
+
+func (c *Cluster) stop(stream step.OutStreams, options ...string) error {
 	running, err := c.IsCoordinatorRunning(stream)
 	if err != nil {
 		return xerrors.Errorf("checking if coordinator is running: %w", err)
@@ -407,7 +401,9 @@ func (c *Cluster) StopCoordinatorOnly(stream step.OutStreams) error {
 		return nil
 	}
 
-	err = c.RunGreenplumCmd(stream, "gpstop", "-a", "-m", "-d", c.CoordinatorDataDir())
+	args := append([]string{"-a"}, options...)
+	args = append(args, "-d", c.CoordinatorDataDir())
+	err = c.RunGreenplumCmd(stream, "gpstop", args...)
 	if err != nil {
 		return xerrors.Errorf("stopping %s cluster: %w", c.Destination, err)
 	}

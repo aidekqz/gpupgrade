@@ -22,6 +22,7 @@ import (
 
 func execute() *cobra.Command {
 	var verbose bool
+	var fastShutdown bool
 	var pgUpgradeVerbose bool
 	var skipPgUpgradeChecks bool
 	var nonInteractive bool
@@ -76,6 +77,7 @@ func execute() *cobra.Command {
 				}
 
 				request := &idl.ExecuteRequest{
+					FastShutdown:        fastShutdown,
 					PgUpgradeVerbose:    pgUpgradeVerbose,
 					SkipPgUpgradeChecks: skipPgUpgradeChecks,
 					ParentBackupDirs:    parentBackupDirs,
@@ -101,6 +103,7 @@ func execute() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "print the output stream from all substeps")
+	cmd.Flags().BoolVar(&fastShutdown, "fast-shutdown", false, "stop the source cluster using gpstop -M fast")
 	cmd.Flags().BoolVar(&pgUpgradeVerbose, "pg-upgrade-verbose", false, "execute pg_upgrade with --verbose")
 	cmd.Flags().BoolVar(&skipPgUpgradeChecks, "skip-pg-upgrade-checks", false, "skips pg_upgrade checks")
 	cmd.Flags().MarkHidden("skip-pg-upgrade-checks") //nolint

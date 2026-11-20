@@ -157,6 +157,7 @@ Optional Flags:
 
   -h, --help                 displays help output for execute
   -v, --verbose              outputs detailed logs for execute
+      --fast-shutdown        stop the source cluster using gpstop -M fast (default: smart shutdown)
       --pg-upgrade-verbose   execute pg_upgrade with verbose internal logging. Requires the verbose flag.
       --parent-backup-dir    The parent directory location used internally to store the backup of the 
                              master data directory and user defined master tablespaces. Defaults to the 

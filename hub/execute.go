@@ -50,6 +50,9 @@ func (s *Server) Execute(req *idl.ExecuteRequest, stream idl.CliToHub_ExecuteSer
 	})
 
 	st.AlwaysRun(idl.Substep_shutdown_source_cluster, func(streams step.OutStreams) error {
+		if req.GetFastShutdown() {
+			return s.Source.StopFast(streams)
+		}
 		return s.Source.Stop(streams)
 	})
 

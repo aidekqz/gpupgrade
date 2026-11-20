@@ -131,6 +131,15 @@ func TestStartCoordinatorOnly(t *testing.T) {
 }
 
 func TestStop(t *testing.T) {
+	testStop(t, (*greenplum.Cluster).Stop, "-a -d")
+}
+
+func TestStopFast(t *testing.T) {
+	testStop(t, (*greenplum.Cluster).StopFast, "-a -M fast -d")
+}
+
+func testStop(t *testing.T, stop func(*greenplum.Cluster, step.OutStreams) error, expectedFlags string) {
+	t.Helper()
 	testlog.SetupTestLogger()
 
 	dataDir := testutils.GetTempDir(t, "")
@@ -165,7 +174,7 @@ func TestStop(t *testing.T) {
 				t.Errorf("got %q want %q", name, expected)
 			}
 
-			expectedArgs := []string{"-c", "source /usr/local/source/greenplum_path.sh && /usr/local/source/bin/gpstop -a -d " + dataDir}
+			expectedArgs := []string{"-c", "source /usr/local/source/greenplum_path.sh && /usr/local/source/bin/gpstop " + expectedFlags + " " + dataDir}
 			if !reflect.DeepEqual(args, expectedArgs) {
 				t.Errorf("got %q want %q", args, expectedArgs)
 			}
@@ -173,7 +182,7 @@ func TestStop(t *testing.T) {
 		greenplum.SetGreenplumCommand(cmd)
 		defer greenplum.ResetGreenplumCommand()
 
-		err := source.Stop(step.DevNullStream)
+		err := stop(source, step.DevNullStream)
 		if err != nil {
 			t.Errorf("unexpected error: %#v", err)
 		}
@@ -188,7 +197,7 @@ func TestStop(t *testing.T) {
 		greenplum.SetGreenplumCommand(exectest.NewCommand(FailedMain))
 		defer greenplum.ResetGreenplumCommand()
 
-		err := source.Stop(step.DevNullStream)
+		err := stop(source, step.DevNullStream)
 		var exitError *exec.ExitError
 		if !errors.As(err, &exitError) {
 			t.Errorf("got %T, want %T", err, exitError)
@@ -206,7 +215,12 @@ func TestStop(t *testing.T) {
 		greenplum.SetIsCoordinatorRunningCommand(exectest.NewCommand(IsPostmasterRunningCmd_MatchesNoProcesses))
 		defer greenplum.ResetIsCoordinatorRunningCommand()
 
-		err := source.Stop(step.DevNullStream)
+		greenplum.SetGreenplumCommand(exectest.NewCommandWithVerifier(Success, func(name string, args ...string) {
+			t.Fatalf("unexpected command on a stopped cluster: %s %v", name, args)
+		}))
+		defer greenplum.ResetGreenplumCommand()
+
+		err := stop(source, step.DevNullStream)
 		if err != nil {
 			t.Errorf("got %v want %v", err, nil)
 		}
