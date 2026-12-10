@@ -50,6 +50,12 @@ func TestConnection(t *testing.T) {
 			},
 			"postgresql://localhost:15432/another_database?search_path=",
 		},
+		{
+			"escapes database names read from the catalog",
+			semver.MustParse("6.0.0"),
+			[]greenplum.Option{greenplum.Database("a/b?#%")},
+			"postgresql://localhost:15432/a%2Fb%3F%23%25?search_path=",
+		},
 
 		{
 			"uses correct utility mode parameter when connecting to a 5X cluster",

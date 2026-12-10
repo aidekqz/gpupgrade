@@ -15,6 +15,7 @@ import (
 
 	"github.com/blang/semver/v4"
 
+	"github.com/greenplum-db/gpupgrade/greenplum"
 	"github.com/greenplum-db/gpupgrade/hub"
 	"github.com/greenplum-db/gpupgrade/idl"
 	"github.com/greenplum-db/gpupgrade/step"
@@ -23,6 +24,48 @@ import (
 	"github.com/greenplum-db/gpupgrade/utils"
 	"github.com/greenplum-db/gpupgrade/utils/errorlist"
 )
+
+func TestCloudberryWorkfileFunction(t *testing.T) {
+	source := acceptance.GetSourceCluster(t)
+	product, _, err := greenplum.VersionWithProduct(acceptance.GPHOME_TARGET)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.Version.Major != 6 || product != greenplum.ProductCloudberry {
+		t.Skip("requires Greenplum 6 and a Cloudberry target")
+	}
+	t.Setenv("GPUPGRADE_HOME", t.TempDir())
+	const name = "gpupgrade_workfile_test"
+	const fn = "mdb_toolkit.gp_workfile_usage_per_query()"
+	testutils.MustExecuteSQL(t, source.Connection(), "CREATE DATABASE "+name)
+	defer testutils.MustExecuteSQL(t, source.Connection(), "DROP DATABASE "+name)
+	conn := source.Connection(greenplum.Database(name))
+	testutils.MustExecuteSQL(t, conn, "CREATE SCHEMA IF NOT EXISTS mdb_toolkit")
+	testutils.MustExecuteSQL(t, conn, "CREATE FUNCTION "+fn+` RETURNS SETOF gp_toolkit.gp_workfile_usage_per_query
+LANGUAGE sql SECURITY DEFINER CONTAINS SQL AS $$SELECT * FROM gp_toolkit.gp_workfile_usage_per_query$$`)
+	testutils.MustExecuteSQL(t, conn, "REVOKE EXECUTE ON FUNCTION "+fn+" FROM PUBLIC")
+	testutils.MustExecuteSQL(t, conn, "COMMENT ON FUNCTION "+fn+" IS 'workfile monitor'")
+
+	check := func(connection string) {
+		t.Helper()
+		if got := testutils.MustQueryRow(t, connection, `SELECT count(*) FROM pg_proc p
+WHERE p.oid = 'mdb_toolkit.gp_workfile_usage_per_query()'::regprocedure
+  AND p.prosecdef AND pg_get_userbyid(p.proowner) = current_user
+  AND obj_description(p.oid, 'pg_proc') = 'workfile monitor'
+  AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+                  WHERE acl.grantee = 0)`); got != 1 {
+			t.Fatal("workfile function metadata differs")
+		}
+		testutils.MustQueryRow(t, connection, "SELECT count(*) FROM "+fn)
+	}
+	defer acceptance.RevertIgnoreFailures(t)
+	acceptance.Initialize(t, idl.Mode_copy)
+	acceptance.Execute(t)
+	target := acceptance.GetIntermediateCluster(t)
+	check(target.Connection(greenplum.Database(name)))
+	acceptance.Revert(t)
+	check(conn)
+}
 
 func TestExecute(t *testing.T) {
 	stateDir := testutils.GetTempDir(t, "")

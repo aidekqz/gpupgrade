@@ -121,6 +121,9 @@ Cannot revert and restore the source cluster. Please contact support.`)
 			return err
 		}
 
+		if s.Source.Version.Major == 6 && s.Intermediate.IsCloudberry() {
+			return restoreWorkfileFunctions(s.Source)
+		}
 		return nil
 	})
 

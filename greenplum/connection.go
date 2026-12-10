@@ -6,6 +6,7 @@ package greenplum
 import (
 	"fmt"
 	"log"
+	"net/url"
 
 	_ "github.com/jackc/pgx/v4"        // used indirectly as the database driver "pgx"
 	_ "github.com/jackc/pgx/v4/stdlib" // used indirectly as the database driver "pgx"
@@ -24,7 +25,7 @@ func (c *Cluster) Connection(options ...Option) string {
 		database = opts.database
 	}
 
-	connURI := fmt.Sprintf("postgresql://localhost:%d/%s?search_path=", port, database)
+	connURI := fmt.Sprintf("postgresql://localhost:%d/%s?search_path=", port, url.PathEscape(database))
 
 	if opts.utilityMode {
 		mode := "&gp_role=utility"

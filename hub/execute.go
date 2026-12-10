@@ -46,7 +46,13 @@ func (s *Server) Execute(req *idl.ExecuteRequest, stream idl.CliToHub_ExecuteSer
 			return err
 		}
 
-		return s.Source.WaitForClusterToBeReady()
+		if err := s.Source.WaitForClusterToBeReady(); err != nil {
+			return err
+		}
+		if s.Source.Version.Major == 6 && s.Intermediate.IsCloudberry() {
+			return prepareWorkfileFunctions(s.Source)
+		}
+		return nil
 	})
 
 	st.AlwaysRun(idl.Substep_shutdown_source_cluster, func(streams step.OutStreams) error {
@@ -125,7 +131,13 @@ the master.`
 	})
 
 	st.RunConditionally(idl.Substep_create_gp_toolkit_extension, s.Intermediate.IsCloudberry(), func(_ step.OutStreams) error {
-		return CreateGpToolkitExtension(s.Intermediate)
+		if err := CreateGpToolkitExtension(s.Intermediate); err != nil {
+			return err
+		}
+		if s.Source.Version.Major == 6 {
+			return restoreWorkfileFunctions(s.Intermediate)
+		}
+		return nil
 	})
 
 	encodedIntermediate, err := s.Intermediate.Encode()
